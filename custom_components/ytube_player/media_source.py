@@ -33,6 +33,11 @@ from .const import (
     DOMAIN,
 )
 from .cookie_helper import get_ydl_cookie_opts
+from .history import (
+    async_get_play_history,
+    async_record_play_history,
+    remember_video_metadata,
+)
 from .view import async_ensure_audio_cached
 
 _LOGGER = logging.getLogger(__name__)
@@ -218,7 +223,10 @@ async def async_search_playable_videos(
 
         return results
 
-    return await hass.async_add_executor_job(_search)
+    results = await hass.async_add_executor_job(_search)
+    if results:
+        remember_video_metadata(hass, results)
+    return results
 
 
 class YouTubeMediaSource(MediaSource):
@@ -232,9 +240,10 @@ class YouTubeMediaSource(MediaSource):
         self.hass = hass
 
     async def async_browse_media(self, item: MediaSourceItem) -> BrowseMediaSource:
-        """Return root browse media item or search results for search identifiers."""
+        """Return root browse media item with playback history or search results."""
         raw_identifier = unquote(item.identifier or "").strip()
         if not raw_identifier:
+            history_entries = await async_get_play_history(self.hass)
             return BrowseMediaSource(
                 domain=DOMAIN,
                 identifier="",
@@ -244,7 +253,7 @@ class YouTubeMediaSource(MediaSource):
                 can_play=False,
                 can_expand=True,
                 can_search=True,
-                children=[],
+                children=_build_track_browse_items(history_entries),
             )
 
         search_query = _extract_search_query(raw_identifier)
@@ -305,6 +314,8 @@ class YouTubeMediaSource(MediaSource):
 
         if not video_id:
             raise Unresolvable(f"Could not resolve video ID for: {raw_identifier}")
+
+        await async_record_play_history(self.hass, video_id)
 
         base_url = get_url(self.hass, prefer_external=False)
         play_url = f"{base_url}/api/ytube_player/stream/{video_id}.m4a"

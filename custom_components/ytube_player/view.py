@@ -22,7 +22,7 @@ from .cookie_helper import get_ydl_cookie_opts
 _LOGGER = logging.getLogger(__name__)
 
 _DOWNLOAD_LOCKS: dict[str, asyncio.Lock] = {}
-MAX_CACHED_FILES = 10
+MAX_CACHED_FILES = 20
 AUDIO_EXTS = (".m4a", ".mp3", ".webm", ".mp4", ".ogg", ".opus")
 JSLESS_CLIENTS = ["visionos"]
 
@@ -126,6 +126,14 @@ def _find_cached_file(cache_dir: str, video_id: str) -> tuple[str, str] | None:
     return None
 
 
+def _touch_cached_file(file_path: str) -> None:
+    """Update file mtime on cache hit so eviction removes least recently played items."""
+    try:
+        os.utime(file_path, None)
+    except OSError:
+        pass
+
+
 def _cleanup_cache(cache_dir: str, max_files: int = MAX_CACHED_FILES) -> None:
     """Remove stale .part files and prune older cached audio files."""
     if not os.path.isdir(cache_dir):
@@ -207,12 +215,14 @@ async def async_ensure_audio_cached(
     cache_dir = _get_cache_dir(hass)
     cached = await hass.async_add_executor_job(_find_cached_file, cache_dir, video_id)
     if cached:
+        await hass.async_add_executor_job(_touch_cached_file, cached[0])
         return cached
 
     lock = _DOWNLOAD_LOCKS.setdefault(video_id, asyncio.Lock())
     async with lock:
         cached = await hass.async_add_executor_job(_find_cached_file, cache_dir, video_id)
         if cached:
+            await hass.async_add_executor_job(_touch_cached_file, cached[0])
             return cached
 
         cookie_str, audio_format = _get_entry_config(hass)
@@ -241,7 +251,10 @@ async def async_ensure_audio_cached(
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 try:
                     ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
-                    return _find_cached_file(cache_dir, video_id)
+                    downloaded = _find_cached_file(cache_dir, video_id)
+                    if downloaded:
+                        _cleanup_cache(cache_dir)
+                    return downloaded
                 except Exception as err:
                     _LOGGER.warning(
                         "yt-dlp download failed for %s (cookies=%s, clients=%s, format=%s): %s",
