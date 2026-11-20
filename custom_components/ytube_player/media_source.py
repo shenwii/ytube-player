@@ -44,6 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
 _UNPLAYABLE_LIVE_STATUSES = frozenset({"is_live", "is_upcoming", "post_live"})
+AUDIO_MIME_TYPE = "audio/mp4"
 
 
 def _is_playable_video_entry(entry: Any) -> bool:
@@ -162,7 +163,7 @@ def _build_track_browse_items(video_entries: list[dict[str, Any]]) -> list[Brows
             domain=DOMAIN,
             identifier=v["id"],
             media_class=MediaClass.TRACK,
-            media_content_type=MediaType.MUSIC,
+            media_content_type=AUDIO_MIME_TYPE,
             title=v["title"],
             can_play=True,
             can_expand=False,
@@ -260,15 +261,7 @@ class YouTubeMediaSource(MediaSource):
         if search_query is None:
             video_id = extract_youtube_video_id(raw_identifier)
             if video_id:
-                return BrowseMediaSource(
-                    domain=DOMAIN,
-                    identifier=video_id,
-                    media_class=MediaClass.TRACK,
-                    media_content_type=MediaType.MUSIC,
-                    title=video_id,
-                    can_play=True,
-                    can_expand=False,
-                )
+                return _build_track_browse_items([{"id": video_id, "title": video_id}])[0]
             search_query = raw_identifier
 
         video_entries = await async_search_playable_videos(self.hass, search_query)
@@ -329,7 +322,7 @@ class YouTubeMediaSource(MediaSource):
         if hasattr(self.hass, "async_create_task"):
             self.hass.async_create_task(_precache())
 
-        return PlayMedia(url=play_url, mime_type="audio/mp4")
+        return PlayMedia(url=play_url, mime_type=AUDIO_MIME_TYPE)
 
     async def _async_search_first_video_id(self, query: str) -> str | None:
         """Search YouTube for the first playable video matching the query and return its ID."""
