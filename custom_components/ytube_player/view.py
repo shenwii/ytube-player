@@ -24,7 +24,6 @@ _LOGGER = logging.getLogger(__name__)
 _DOWNLOAD_LOCKS: dict[str, asyncio.Lock] = {}
 MAX_CACHED_FILES = 20
 AUDIO_EXTS = (".m4a", ".mp3", ".webm", ".mp4", ".ogg", ".opus")
-_FALLBACK_JSLESS_CLIENTS = ("visionos", "android_vr", "tv_simply")
 
 
 def _get_jsless_clients() -> list[str] | None:
@@ -39,10 +38,7 @@ def _get_jsless_clients() -> list[str] | None:
         name for name in INNERTUBE_CLIENTS if isinstance(name, str) and not name.startswith("_")
     }
     default_jsless = getattr(YoutubeIE, "_DEFAULT_JSLESS_CLIENTS", ()) or ()
-    clients = [c for c in default_jsless if c in allowed]
-    if not clients:
-        clients = [c for c in _FALLBACK_JSLESS_CLIENTS if c in allowed]
-    return clients or None
+    return [c for c in default_jsless if c in allowed] or None
 
 
 def _find_node_binary() -> str | None:
