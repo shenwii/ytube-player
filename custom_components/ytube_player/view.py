@@ -24,7 +24,25 @@ _LOGGER = logging.getLogger(__name__)
 _DOWNLOAD_LOCKS: dict[str, asyncio.Lock] = {}
 MAX_CACHED_FILES = 20
 AUDIO_EXTS = (".m4a", ".mp3", ".webm", ".mp4", ".ogg", ".opus")
-JSLESS_CLIENTS = ["visionos"]
+_FALLBACK_JSLESS_CLIENTS = ("visionos", "android_vr", "tv_simply")
+
+
+def _get_jsless_clients() -> list[str] | None:
+    """Return supported JS-less YouTube player clients for the installed yt-dlp."""
+    try:
+        from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
+        from yt_dlp.extractor.youtube._video import YoutubeIE
+    except Exception:
+        return None
+
+    allowed = {
+        name for name in INNERTUBE_CLIENTS if isinstance(name, str) and not name.startswith("_")
+    }
+    default_jsless = getattr(YoutubeIE, "_DEFAULT_JSLESS_CLIENTS", ()) or ()
+    clients = [c for c in default_jsless if c in allowed]
+    if not clients:
+        clients = [c for c in _FALLBACK_JSLESS_CLIENTS if c in allowed]
+    return clients or None
 
 
 def _find_node_binary() -> str | None:
@@ -275,14 +293,17 @@ async def async_ensure_audio_cached(
         # Prefer JS-less public client first to avoid logged-in PO Token 403s on normal videos;
         # fall back to default unauthenticated clients, cookies (for restricted/member videos),
         # and ffmpeg transcoding.
-        attempts: list[tuple[bool, list[str] | None, str, list[dict[str, str]] | None]] = [
-            (False, JSLESS_CLIENTS, audio_format, None),
-            (False, None, audio_format, None),
-        ]
+        jsless_clients = _get_jsless_clients()
+        attempts: list[tuple[bool, list[str] | None, str, list[dict[str, str]] | None]] = []
+        if jsless_clients:
+            attempts.append((False, jsless_clients, audio_format, None))
+        attempts.append((False, None, audio_format, None))
         if cookie_str:
             attempts.append((True, None, audio_format, None))
         if has_ffmpeg and audio_format != "bestaudio/best":
-            attempts.append((False, JSLESS_CLIENTS, "bestaudio/best", m4a_pp))
+            if jsless_clients:
+                attempts.append((False, jsless_clients, "bestaudio/best", m4a_pp))
+            attempts.append((False, None, "bestaudio/best", m4a_pp))
             if cookie_str:
                 attempts.append((True, None, "bestaudio/best", m4a_pp))
 
